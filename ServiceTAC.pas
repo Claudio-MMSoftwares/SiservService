@@ -376,10 +376,12 @@ begin
       end;
       AdicionarLog('[MSG]', 'Transações do Efrete consultadas com sucesso.');
     finally
+      SOAP := nil;
       Res.Free;
       Req.Free;
-      // SOAP e HTTPRIO não devem ser liberados manualmente neste ponto.
-      // A interface SOAP será finalizada automaticamente pelo Delphi.
+      // O proxy SOAP controla a vida útil do HTTPRIO fornecido ao GetPefServiceSoap.
+      // Liberá-lo manualmente aqui causa EInvalidPointer em algumas versões da RTL.
+      HTTPRIO := nil;
     end;
   finally
     AuxQuery.Free;

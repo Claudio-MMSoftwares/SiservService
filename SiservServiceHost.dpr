@@ -1,7 +1,7 @@
 program SiservServiceHost;
 
 uses
-  Windows, SysUtils;
+  Windows, SysUtils, IniFiles;
 
 const
   SERVICE_NAME = 'SiservService';
@@ -25,6 +25,18 @@ type
     lpServiceName: PChar;
     lpServiceProc: TServiceMain;
   end;
+  TProcessMemoryCounters = record
+    cb: DWORD;
+    PageFaultCount: DWORD;
+    PeakWorkingSetSize: Cardinal;
+    WorkingSetSize: Cardinal;
+    QuotaPeakPagedPoolUsage: Cardinal;
+    QuotaPagedPoolUsage: Cardinal;
+    QuotaPeakNonPagedPoolUsage: Cardinal;
+    QuotaNonPagedPoolUsage: Cardinal;
+    PagefileUsage: Cardinal;
+    PeakPagefileUsage: Cardinal;
+  end;
 
 function RegisterServiceCtrlHandlerA(lpServiceName: PChar;
   lpHandlerProc: TServiceCtrlHandler): TServiceStatusHandle; stdcall;
@@ -35,6 +47,9 @@ function SetServiceStatus(hServiceStatus: TServiceStatusHandle;
 function StartServiceCtrlDispatcherA(
   var lpServiceStartTable: TServiceTableEntry): BOOL; stdcall;
   external 'advapi32.dll' name 'StartServiceCtrlDispatcherA';
+function GetProcessMemoryInfo(Process: THandle; Counters: Pointer;
+  Size: DWORD): BOOL; stdcall;
+  external 'psapi.dll' name 'GetProcessMemoryInfo';
 
 const
   SERVICE_WIN32_OWN_PROCESS = $00000010;
@@ -56,6 +71,32 @@ var
   DllHandle: HMODULE;
   IniciarServico: TIniciarServico;
   PararServico: TPararServico;
+
+function LimiteMemoriaBytes: Cardinal;
+var
+  Ini: TIniFile;
+  MB: Integer;
+begin
+  Ini := TIniFile.Create(IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+    'SiservService.ini');
+  try
+    MB := Ini.ReadInteger('Processamento', 'MemoriaMaximaMB', 1536);
+  finally
+    Ini.Free;
+  end;
+  if MB < 256 then MB := 256;
+  Result := Cardinal(MB) * 1024 * 1024;
+end;
+
+function MemoriaAcimaDoLimite: Boolean;
+var
+  Memoria: TProcessMemoryCounters;
+begin
+  FillChar(Memoria, SizeOf(Memoria), 0);
+  Memoria.cb := SizeOf(Memoria);
+  Result := GetProcessMemoryInfo(GetCurrentProcess, @Memoria, SizeOf(Memoria)) and
+    (Memoria.WorkingSetSize >= LimiteMemoriaBytes);
+end;
 
 procedure GravarLog(const Mensagem: string);
 var
@@ -99,7 +140,7 @@ begin
   end;
 end;
 
-procedure FinalizarServicoThread(Parameter: Pointer); stdcall;
+function FinalizarServicoThread(Parameter: Pointer): DWORD; stdcall;
 begin
   try
     if Assigned(PararServico) then
@@ -117,6 +158,7 @@ begin
   InformarStatus(SERVICE_STOPPED);
   if StopCompleteEvent <> 0 then
     SetEvent(StopCompleteEvent);
+  Result := 0;
 end;
 
 procedure ServiceMain(Argc: DWORD; Argv: PPChar); stdcall;
@@ -124,6 +166,7 @@ var
   NomeDLL: string;
   Codigo: Integer;
   ThreadId: DWORD;
+  Espera: DWORD;
 begin
   ServiceStatusHandle := RegisterServiceCtrlHandlerA(PChar(SERVICE_NAME), @ServiceCtrlHandler);
   if ServiceStatusHandle = 0 then Exit;
@@ -149,7 +192,19 @@ begin
       raise Exception.CreateFmt('IniciarServico retornou %d.', [Codigo]);
     GravarLog('Servico iniciado.');
     InformarStatus(SERVICE_RUNNING);
-    WaitForSingleObject(StopEvent, INFINITE);
+    repeat
+      Espera := WaitForSingleObject(StopEvent, 60000);
+      if (Espera <> WAIT_OBJECT_0) and MemoriaAcimaDoLimite then
+      begin
+        GravarLog('REINICIO AUTOMATICO: consumo de memoria acima do limite configurado.');
+        InformarStatus(SERVICE_STOP_PENDING);
+        if Assigned(PararServico) then
+          PararServico();
+        if DllHandle <> 0 then
+          FreeLibrary(DllHandle);
+        ExitProcess(1);
+      end;
+    until Espera = WAIT_OBJECT_0;
     InformarStatus(SERVICE_STOP_PENDING);
     if CreateThread(nil, 0, @FinalizarServicoThread, nil, 0, ThreadId) = 0 then
       raise Exception.Create('Nao foi possivel criar a thread de parada.');

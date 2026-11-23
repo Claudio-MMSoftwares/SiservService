@@ -31,6 +31,8 @@ if errorlevel 1 (
   pause
   exit /b 4
 )
+sc.exe failure SiservService reset= 86400 actions= restart/60000/restart/60000/restart/60000 >nul
+sc.exe failureflag SiservService 1 >nul
 
 echo Servico instalado com sucesso.
 echo Iniciando SiservService...

@@ -8,6 +8,7 @@ uses
 function ExecutarProcesso: Integer;
 procedure GravarLog(const AMensagem: string);
 function IntervaloProcessamento: Cardinal;
+procedure LiberarRecursosCiclo;
 
 implementation
 
@@ -106,12 +107,16 @@ var
   Notac: Integer;
   TeveBaixa, BaixaEncontrada: Boolean;
   Total, Sucesso, Encontrada, SemPagamento, Erros: Integer;
+  Erros404Consecutivos: Integer;
+  InterrompidoPor404: Boolean;
 begin
   Result := 1;
   Ini := TIniFile.Create(NomeArquivoIni);
   Q := TIBCQuery.Create(nil);
   ServicoTAC := nil;
   try
+    if not ServiceDM.DBConnec.Connected then
+      ServiceDM.DBConnec.Connected := True;
     Q.Connection := ServiceDM.DBConnec;
     Q.SQL.Text :=
       'select tabpg.notac ' +
@@ -133,6 +138,8 @@ begin
     Encontrada := 0;
     SemPagamento := 0;
     Erros := 0;
+    Erros404Consecutivos := 0;
+    InterrompidoPor404 := False;
     while not Q.Eof do
     begin
       Inc(Total);
@@ -140,43 +147,78 @@ begin
       try
         ServicoTAC := TServicoTAC.Create(ServiceDM.DBConnec, ServiceDM.Usuario);
         try
-          ServicoTAC.Processar(Notac, TeveBaixa, BaixaEncontrada);
-          GravarLinhasLog(ServicoTAC.LogLinhas);
-          if TeveBaixa then
-          begin
-            Inc(Sucesso);
-            GravarLog(Format('TAC %d processado com baixa.', [Notac]));
-          end
-          else if BaixaEncontrada then
-          begin
-            Inc(Encontrada);
-            GravarLog(Format('TAC %d ja possuia baixa.', [Notac]));
-          end
-          else
-          begin
-            Inc(SemPagamento);
-            GravarLog(Format('TAC %d consultado sem pagamento localizado.', [Notac]));
+          try
+            ServicoTAC.Processar(Notac, TeveBaixa, BaixaEncontrada);
+            GravarLinhasLog(ServicoTAC.LogLinhas);
+            if TeveBaixa then
+            begin
+              Inc(Sucesso);
+              GravarLog(Format('TAC %d processado com baixa.', [Notac]));
+            end
+            else if BaixaEncontrada then
+            begin
+              Inc(Encontrada);
+              GravarLog(Format('TAC %d ja possuia baixa.', [Notac]));
+            end
+            else
+            begin
+              Inc(SemPagamento);
+              GravarLog(Format('TAC %d consultado sem pagamento localizado.', [Notac]));
+            end;
+          except
+            on E: Exception do
+            begin
+              GravarLinhasLog(ServicoTAC.LogLinhas);
+              raise;
+            end;
           end;
         finally
-          ServicoTAC.Free;
+          FreeAndNil(ServicoTAC);
         end;
       except
         on E: Exception do
         begin
-          if Assigned(ServicoTAC) then
-            GravarLinhasLog(ServicoTAC.LogLinhas);
           Inc(Erros);
           GravarLog(Format('ERRO TAC %d: %s: %s', [Notac, E.ClassName, E.Message]));
+          if Pos('404', E.Message) > 0 then
+            Inc(Erros404Consecutivos)
+          else
+            Erros404Consecutivos := 0;
+          if Erros404Consecutivos >= 3 then
+          begin
+            InterrompidoPor404 := True;
+            GravarLog('CICLO INTERROMPIDO: 3 respostas HTTP 404 consecutivas do E-Frete.');
+            Break;
+          end;
         end;
       end;
       Q.Next;
     end;
-    GravarLog(Format('FINALIZADO. Analisados=%d; Baixas=%d; Já baixados=%d; Sem pagamento=%d; Erros=%d',
-      [Total, Sucesso, Encontrada, SemPagamento, Erros]));
+    if InterrompidoPor404 then
+      GravarLog(Format('FINALIZADO PARCIALMENTE. Analisados=%d; Baixas=%d; Já baixados=%d; Sem pagamento=%d; Erros=%d; Motivo=HTTP 404.',
+        [Total, Sucesso, Encontrada, SemPagamento, Erros]))
+    else
+      GravarLog(Format('FINALIZADO. Analisados=%d; Baixas=%d; Já baixados=%d; Sem pagamento=%d; Erros=%d',
+        [Total, Sucesso, Encontrada, SemPagamento, Erros]));
     Result := Ord(Erros > 0);
   finally
     Q.Free;
     Ini.Free;
+  end;
+end;
+
+procedure LiberarRecursosCiclo;
+begin
+  try
+    if Assigned(ServiceDM) and ServiceDM.DBConnec.Connected then
+    begin
+      if ServiceDM.DBConnec.InTransaction then
+        ServiceDM.DBConnec.Rollback;
+      ServiceDM.DBConnec.Connected := False;
+    end;
+  except
+    on E: Exception do
+      GravarLog('ERRO AO LIBERAR RECURSOS DO CICLO: ' + E.ClassName + ': ' + E.Message);
   end;
 end;
 
