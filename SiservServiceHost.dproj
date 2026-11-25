@@ -10,7 +10,7 @@
     <AppType>Application</AppType>
     <FrameworkType>VCL</FrameworkType>
     <Platform Condition="'$(Platform)'==''">Win32</Platform>
-    <DCC_UnitSearchPath>C:\Program Files (x86)\Embarcadero\Studio\14.0\lib\win32\release;C:\Program Files (x86)\Embarcadero\Studio\14.0\lib\win32\debug;$(BDS)\lib\$(Platform)\release;$(BDS)\lib\$(Platform)\debug;C:\SiservService;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_UnitSearchPath>C:\Program Files (x86)\Embarcadero\Studio\14.0\lib\win32\release;C:\Program Files (x86)\Embarcadero\Studio\14.0\lib\win32\debug;$(BDS)\lib\$(Platform)\release;$(BDS)\lib\$(Platform)\debug;C:\SiservService\FastMM4;C:\SiservService;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Base)'!=''">
     <DCC_N>false</DCC_N>
@@ -18,7 +18,7 @@
     <DCC_Namespace>System;Xml;Data;Datasnap;Web;Soap;Winapi;Vcl;Bde;System.Win;$(DCC_Namespace)</DCC_Namespace>
     <SanitizedProjectName>SiservServiceHost</SanitizedProjectName>
     <DCC_ExeOutput>.\</DCC_ExeOutput>
-    <DCC_UsePackage>rtl;vcl;$(DCC_UsePackage)</DCC_UsePackage>
+    <DCC_UsePackage>$(DCC_UsePackage)</DCC_UsePackage>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
     <Base>true</Base>
@@ -51,10 +51,11 @@
   <PropertyGroup Condition="'$(Cfg_2_Win32)'!=''">
     <DCC_DebugDCUs>true</DCC_DebugDCUs>
     <DCC_DebugInfoInExe>true</DCC_DebugInfoInExe>
-    <DCC_UnitSearchPath>$(BDS)\lib\$(Platform)\release;C:\SiservService;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_UnitSearchPath>$(BDS)\lib\$(Platform)\release;C:\SiservService\FastMM4;C:\SiservService;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
     <DCC_DcuOutput>.\DCU\$(Platform)\$(Config)</DCC_DcuOutput>
   </PropertyGroup>
   <ItemGroup>
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
+    <DCCReference Include="FastMM4\FastMM4.pas"/>
   </ItemGroup>
 </Project>

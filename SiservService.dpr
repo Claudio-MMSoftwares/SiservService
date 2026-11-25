@@ -1,6 +1,7 @@
 library SiservService;
 
 uses
+  FastMM4 in 'FastMM4\FastMM4.pas',
   IBC,
   Windows,
   System.SysUtils,
@@ -10,6 +11,7 @@ uses
   PefService in 'C:\Siserv\CIOT\eFrete\PefService.pas',
   ServiceTAC in 'ServiceTAC.pas',
   ServiceCore in 'ServiceCore.pas',
+  MemoryMonitor in 'MemoryMonitor.pas',
   ServiceWorker in 'ServiceWorker.pas';
 
 {$R *.res}
@@ -37,6 +39,8 @@ end;
 function IniciarServico: Integer; stdcall;
 begin
   try
+    ServiceCore.LimparLog;
+    ServiceCore.GravarLog('Servico iniciado.');
     if not Assigned(ServiceDM) then
       ServiceDM := TServiceDataModule.Create(nil);
     if not Assigned(ProcessWorker) then

@@ -55,15 +55,11 @@ begin
     while not Terminated do
     begin
       try
-        try
-          Codigo := ServiceCore.ExecutarProcesso;
-          ServiceCore.GravarLog('Execucao automatica finalizada. Codigo=' + IntToStr(Codigo));
-        except
-          on E: Exception do
-            ServiceCore.GravarLog('ERRO NA THREAD DE SERVICO: ' + E.ClassName + ': ' + E.Message);
-        end;
-      finally
-        ServiceCore.LiberarRecursosCiclo;
+        Codigo := ServiceCore.ExecutarProcesso;
+        ServiceCore.GravarLog('Execucao automatica finalizada. Codigo=' + IntToStr(Codigo));
+      except
+        on E: Exception do
+          ServiceCore.GravarLog('ERRO NA THREAD DE SERVICO: ' + E.ClassName + ': ' + E.Message);
       end;
       if not Terminated then
         FStopEvent.WaitFor(ServiceCore.IntervaloProcessamento);

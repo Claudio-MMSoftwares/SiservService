@@ -3,10 +3,12 @@
 interface
 
 uses
-  SysUtils, Classes, IniFiles, DBAccess, IBC, Forms, ServiceDataModule, ServiceTAC;
+  SysUtils, Classes, IniFiles, DBAccess, IBC, Forms, ServiceDataModule, ServiceTAC,
+  MemoryMonitor;
 
 function ExecutarProcesso: Integer;
 procedure GravarLog(const AMensagem: string);
+procedure LimparLog;
 function IntervaloProcessamento: Cardinal;
 procedure LiberarRecursosCiclo;
 
@@ -67,6 +69,20 @@ begin
   end;
 end;
 
+procedure LimparLog;
+var
+  F: TextFile;
+  Arquivo, Pasta: string;
+begin
+  Arquivo := NomeArquivoLog;
+  Pasta := ExtractFilePath(Arquivo);
+  if Pasta <> '' then
+    ForceDirectories(Pasta);
+  AssignFile(F, Arquivo);
+  Rewrite(F);
+  CloseFile(F);
+end;
+
 function DataConfigurada(Ini: TIniFile; const AChave: string; ADefault: TDateTime): TDateTime;
 var
   S: string;
@@ -109,6 +125,7 @@ var
   Total, Sucesso, Encontrada, SemPagamento, Erros: Integer;
   Erros404Consecutivos: Integer;
   InterrompidoPor404: Boolean;
+  MemoriaTACInicial, MemoriaTACFinal: UInt64;
 begin
   Result := 1;
   Ini := TIniFile.Create(NomeArquivoIni);
@@ -144,6 +161,7 @@ begin
     begin
       Inc(Total);
       Notac := Q.FieldByName('NOTAC').AsInteger;
+      MemoriaTACInicial := MemoriaProcessoBytes;
       try
         ServicoTAC := TServicoTAC.Create(ServiceDM.DBConnec, ServiceDM.Usuario);
         try
@@ -192,6 +210,12 @@ begin
           end;
         end;
       end;
+      MemoriaTACFinal := MemoriaProcessoBytes;
+      if MemoriaTACFinal > MemoriaTACInicial + (64 * 1024) then
+        GravarLog(Format('[MEMORIA_TAC] TAC %d; antes=%s; depois=%s; crescimento=%s',
+          [Notac, FormatacaoMemoria(MemoriaTACInicial),
+           FormatacaoMemoria(MemoriaTACFinal),
+           FormatacaoMemoria(MemoriaTACFinal - MemoriaTACInicial)]));
       Q.Next;
     end;
     if InterrompidoPor404 then
@@ -223,9 +247,25 @@ begin
 end;
 
 function ExecutarProcesso: Integer;
+var
+  MemoriaInicial, MemoriaFinal: UInt64;
 begin
-  Result := 1;
-  Result := ExecutarTAC;
+  MemoriaInicial := MemoriaProcessoBytes;
+  GravarLog('[MEMORIA] Inicio do ciclo: ' + FormatacaoMemoria(MemoriaInicial));
+  try
+    Result := ExecutarTAC;
+  finally
+    LiberarRecursosCiclo;
+    MemoriaFinal := MemoriaProcessoBytes;
+    if MemoriaFinal >= MemoriaInicial then
+      GravarLog(Format('[MEMORIA] Fim do ciclo: %s; crescimento: %s',
+        [FormatacaoMemoria(MemoriaFinal),
+         FormatacaoMemoria(MemoriaFinal - MemoriaInicial)]))
+    else
+      GravarLog(Format('[MEMORIA] Fim do ciclo: %s; reducao: %s',
+        [FormatacaoMemoria(MemoriaFinal),
+         FormatacaoMemoria(MemoriaInicial - MemoriaFinal)]));
+  end;
 end;
 
 

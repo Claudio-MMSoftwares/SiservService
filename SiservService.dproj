@@ -10,7 +10,7 @@
     <AppType>Library</AppType>
     <FrameworkType>None</FrameworkType>
     <Platform Condition="'$(Platform)'==''">Win32</Platform>
-    <DCC_UnitSearchPath>C:\Program Files (x86)\Embarcadero\Studio\14.0\lib\win32\release;C:\Program Files (x86)\Embarcadero\Studio\14.0\lib\win32\debug;$(BDS)\lib\$(Platform)\release;$(BDS)\lib\$(Platform)\debug;C:\Siserv;C:\Siserv\Units;C:\Siserv\Classes;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <DCC_UnitSearchPath>C:\SiservService\FastMM4;C:\Program Files (x86)\Embarcadero\Studio\14.0\lib\win32\release;C:\Program Files (x86)\Embarcadero\Studio\14.0\lib\win32\debug;$(BDS)\lib\$(Platform)\release;$(BDS)\lib\$(Platform)\debug;C:\Siserv;C:\Siserv\Units;C:\Siserv\Classes;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
     <Base>true</Base>
@@ -29,7 +29,7 @@
     <Cfg_2>true</Cfg_2>
     <CfgParent>Base</CfgParent>
     <Base>true</Base>
-    <DCC_Define>DEBUG;$(DCC_Define)</DCC_Define>
+    <DCC_Define>DEBUG;FullDebugMode;LogMemoryLeakDetailToFile;$(DCC_Define)</DCC_Define>
     <DCC_DebugInformation>2</DCC_DebugInformation>
     <DCC_LocalDebugSymbols>true</DCC_LocalDebugSymbols>
     <DCC_Optimize>false</DCC_Optimize>
@@ -63,6 +63,8 @@
   <ItemGroup>
     <DelphiCompile Include="$(MainSource)"><MainSource>MainSource</MainSource></DelphiCompile>
     <DCCReference Include="ServiceCore.pas"/>
+    <DCCReference Include="MemoryMonitor.pas"/>
+    <DCCReference Include="FastMM4\FastMM4.pas"/>
     <DCCReference Include="ServiceDataModule.pas"/>
     <DCCReference Include="C:\Siserv\CIOT\eFrete\PefService.pas"/>
     <DCCReference Include="ServiceTAC.pas"/>

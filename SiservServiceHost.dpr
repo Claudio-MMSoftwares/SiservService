@@ -1,6 +1,7 @@
 program SiservServiceHost;
 
 uses
+  FastMM4 in 'FastMM4\FastMM4.pas',
   Windows, SysUtils, IniFiles;
 
 const
@@ -62,6 +63,7 @@ const
   SERVICE_CONTROL_STOP = $00000001;
   SERVICE_CONTROL_SHUTDOWN = $00000005;
   ERROR_SERVICE_SPECIFIC_ERROR = 1066;
+  STOP_TIMEOUT_MS = 30000;
 
 var
   ServiceStatusHandle: TServiceStatusHandle;
@@ -84,7 +86,7 @@ begin
   finally
     Ini.Free;
   end;
-  if MB < 256 then MB := 256;
+  if MB < 1 then MB := 1;
   Result := Cardinal(MB) * 1024 * 1024;
 end;
 
@@ -117,6 +119,46 @@ begin
   end;
 end;
 
+procedure AgendarReinicioServico;
+var
+  StartupInfo: TStartupInfo;
+  ProcessInfo: TProcessInformation;
+  LinhaComando: array[0..511] of Char;
+begin
+  FillChar(StartupInfo, SizeOf(StartupInfo), 0);
+  StartupInfo.cb := SizeOf(StartupInfo);
+  FillChar(ProcessInfo, SizeOf(ProcessInfo), 0);
+  StrPCopy(LinhaComando,
+    'cmd.exe /c timeout /t 5 /nobreak >nul & sc.exe start "SiservService"');
+  if CreateProcess(nil, LinhaComando, nil, nil, False, CREATE_NO_WINDOW,
+    nil, nil, StartupInfo, ProcessInfo) then
+  begin
+    CloseHandle(ProcessInfo.hThread);
+    CloseHandle(ProcessInfo.hProcess);
+    GravarLog('Reinicio do servico agendado para 5 segundos.');
+  end
+  else
+    GravarLog('ERRO AO AGENDAR REINICIO: ' + SysErrorMessage(GetLastError));
+end;
+
+procedure GerarRelatorioMemoria;
+var
+  NomeRelatorio: string;
+begin
+  NomeRelatorio := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+    'SiservServiceHost_MemoryManager_EventLog.txt';
+  try
+    if FastMM4.LogMemoryManagerStateToFile(NomeRelatorio,
+      'Relatorio solicitado pelo SiservServiceHost antes do encerramento.') then
+      GravarLog('Relatorio FastMM gerado: ' + NomeRelatorio)
+    else
+      GravarLog('FastMM nao gerou o relatorio: ' + NomeRelatorio);
+  except
+    on E: Exception do
+      GravarLog('ERRO AO GERAR RELATORIO FASTMM: ' + E.ClassName + ': ' + E.Message);
+  end;
+end;
+
 procedure InformarStatus(const Estado: DWORD; CodigoWin32: DWORD = NO_ERROR);
 begin
   ServiceStatus.dwServiceType := SERVICE_WIN32_OWN_PROCESS;
@@ -127,7 +169,7 @@ begin
   ServiceStatus.dwCheckPoint := 0;
   ServiceStatus.dwWaitHint := 0;
   if (Estado = SERVICE_START_PENDING) or (Estado = SERVICE_STOP_PENDING) then
-    ServiceStatus.dwWaitHint := 5000;
+    ServiceStatus.dwWaitHint := STOP_TIMEOUT_MS + 5000;
   SetServiceStatus(ServiceStatusHandle, ServiceStatus);
 end;
 
@@ -191,24 +233,32 @@ begin
     if Codigo <> 0 then
       raise Exception.CreateFmt('IniciarServico retornou %d.', [Codigo]);
     GravarLog('Servico iniciado.');
+    GravarLog(Format('Limite de memoria configurado: %d MB.',
+      [LimiteMemoriaBytes div (1024 * 1024)]));
     InformarStatus(SERVICE_RUNNING);
     repeat
       Espera := WaitForSingleObject(StopEvent, 60000);
       if (Espera <> WAIT_OBJECT_0) and MemoriaAcimaDoLimite then
       begin
         GravarLog('REINICIO AUTOMATICO: consumo de memoria acima do limite configurado.');
-        InformarStatus(SERVICE_STOP_PENDING);
-        if Assigned(PararServico) then
-          PararServico();
-        if DllHandle <> 0 then
-          FreeLibrary(DllHandle);
+        // Nao executar PararServico aqui: o worker pode estar bloqueado em
+        // SOAP/HTTP e impediria que o processo chegasse ao reinicio.
+        // O SCM detectara a terminacao com codigo 1 e aplicara a recuperacao.
+        AgendarReinicioServico;
         ExitProcess(1);
       end;
     until Espera = WAIT_OBJECT_0;
     InformarStatus(SERVICE_STOP_PENDING);
     if CreateThread(nil, 0, @FinalizarServicoThread, nil, 0, ThreadId) = 0 then
       raise Exception.Create('Nao foi possivel criar a thread de parada.');
-    WaitForSingleObject(StopCompleteEvent, INFINITE);
+    if WaitForSingleObject(StopCompleteEvent, STOP_TIMEOUT_MS) = WAIT_TIMEOUT then
+    begin
+      GravarLog('ERRO: tempo limite excedido ao parar o worker. Encerrando o host.');
+      GerarRelatorioMemoria;
+      InformarStatus(SERVICE_STOPPED, ERROR_SERVICE_SPECIFIC_ERROR);
+      ExitProcess(1);
+    end;
+    GerarRelatorioMemoria;
     CloseHandle(StopEvent);
     CloseHandle(StopCompleteEvent);
   except
