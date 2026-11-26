@@ -1,4 +1,4 @@
-unit ServiceTAC;
+﻿unit ServiceTAC;
 
 interface
 
@@ -15,6 +15,11 @@ type
     FNumeroSerieCertificado: string;
     FLogLinhas: TStringList;
     procedure AdicionarLog(const APrefixo, ATexto: string);
+    procedure RegistrarTransacao(const ANOTAC: Integer; const ACIOT,
+      AIdTransacao, ADocumento: string; ATransacaoCIOT, ATipoCobranca,
+      AStatusTransacao, ANOPG, ANOPARC: Integer; AValorPago: Double;
+      ADataOperacao: TDateTime; const AResultado, AErroClasse,
+      AErroMensagem: string);
     procedure CarregaCertificado(const HTTPReqResp: THTTPReqResp; Data: Pointer);
     function ValorTextoParaFloat(const AValor: string): Double;
   public
@@ -73,6 +78,88 @@ end;
 procedure TServicoTAC.AdicionarLog(const APrefixo, ATexto: string);
 begin
   FLogLinhas.Add(APrefixo + ' ' + ATexto);
+end;
+
+procedure TServicoTAC.RegistrarTransacao(const ANOTAC: Integer;
+  const ACIOT, AIdTransacao, ADocumento: string; ATransacaoCIOT,
+  ATipoCobranca, AStatusTransacao, ANOPG, ANOPARC: Integer; AValorPago: Double;
+  ADataOperacao: TDateTime; const AResultado, AErroClasse,
+  AErroMensagem: string);
+var
+  Q: TIBCQuery;
+begin
+  Q := TIBCQuery.Create(nil);
+  try
+    try
+      Q.Connection := FConexao;
+      if AIdTransacao <> '' then
+      begin
+        Q.SQL.Text :=
+          'select first 1 ID from SISERV_EFRETE_TRANSACAO ' +
+          'where ID_TRANSACAO = :ID_TRANSACAO ' +
+          'and RESULTADO = :RESULTADO_CHECK';
+        Q.ParamByName('ID_TRANSACAO').DataType := ftString;
+        Q.ParamByName('ID_TRANSACAO').Size := 36;
+        Q.ParamByName('ID_TRANSACAO').AsString := AIdTransacao;
+        Q.ParamByName('RESULTADO_CHECK').DataType := ftString;
+        Q.ParamByName('RESULTADO_CHECK').Size := 30;
+        Q.ParamByName('RESULTADO_CHECK').AsString := AResultado;
+        Q.Open;
+        if not Q.IsEmpty then
+          Exit;
+        Q.Close;
+      end;
+      Q.SQL.Text :=
+        'insert into SISERV_EFRETE_TRANSACAO (' +
+        'ID, DATA_CONSULTA, NOTAC, CIOT, ID_TRANSACAO, DOCUMENTO_VIAGEM, ' +
+        'TRANSACAO_CIOT, TIPO_COBRANCA, STATUS_TRANSACAO, VALOR_PAGO, ' +
+        'DATA_OPERACAO, NOPG, NOPARC, RESULTADO, ERRO_CLASSE, ERRO_MENSAGEM) ' +
+        'values (gen_id(GEN_SISERV_EFRETE_TRANS, 1), current_timestamp, ' +
+        ':NOTAC, :CIOT, :ID_TRANSACAO, :DOCUMENTO, :TRANSACAO_CIOT, ' +
+        ':TIPO_COBRANCA, :STATUS_TRANSACAO, :VALOR_PAGO, :DATA_OPERACAO, ' +
+        ':NOPG, :NOPARC, :RESULTADO, :ERRO_CLASSE, :ERRO_MENSAGEM)';
+      Q.ParamByName('NOTAC').AsInteger := ANOTAC;
+      Q.ParamByName('CIOT').DataType := ftString;
+      Q.ParamByName('CIOT').Size := 40;
+      Q.ParamByName('CIOT').AsString := ACIOT;
+      Q.ParamByName('ID_TRANSACAO').DataType := ftString;
+      Q.ParamByName('ID_TRANSACAO').Size := 36;
+      Q.ParamByName('ID_TRANSACAO').AsString := AIdTransacao;
+      Q.ParamByName('DOCUMENTO').DataType := ftString;
+      Q.ParamByName('DOCUMENTO').Size := 500;
+      Q.ParamByName('DOCUMENTO').AsString := ADocumento;
+      Q.ParamByName('TRANSACAO_CIOT').AsInteger := ATransacaoCIOT;
+      Q.ParamByName('TIPO_COBRANCA').AsInteger := ATipoCobranca;
+      Q.ParamByName('STATUS_TRANSACAO').AsInteger := AStatusTransacao;
+      Q.ParamByName('VALOR_PAGO').AsFloat := AValorPago;
+      if ADataOperacao > 0 then
+        Q.ParamByName('DATA_OPERACAO').AsDate := Trunc(ADataOperacao)
+      else
+        Q.ParamByName('DATA_OPERACAO').Clear;
+      Q.ParamByName('NOPG').AsInteger := ANOPG;
+      Q.ParamByName('NOPARC').AsInteger := ANOPARC;
+      Q.ParamByName('RESULTADO').DataType := ftString;
+      Q.ParamByName('RESULTADO').Size := 30;
+      Q.ParamByName('RESULTADO').AsString := AResultado;
+      Q.ParamByName('ERRO_CLASSE').DataType := ftString;
+      Q.ParamByName('ERRO_CLASSE').Size := 100;
+      Q.ParamByName('ERRO_CLASSE').AsString := AErroClasse;
+      Q.ParamByName('ERRO_MENSAGEM').DataType := ftString;
+      Q.ParamByName('ERRO_MENSAGEM').Size := 1000;
+      Q.ParamByName('ERRO_MENSAGEM').AsString := AErroMensagem;
+      Q.ExecSQL;
+      if FConexao.InTransaction then
+        FConexao.CommitRetaining;
+      AdicionarLog('[BD]', 'Transacao EFrete registrada: TAC ' +
+        IntToStr(ANOTAC) + ', resultado=' + AResultado);
+    except
+      on E: Exception do
+        AdicionarLog('[ERRO_BD]', 'Falha ao registrar transacao: ' +
+          E.ClassName + ': ' + E.Message);
+    end;
+  finally
+    Q.Free;
+  end;
 end;
 
 function TServicoTAC.ValorTextoParaFloat(const AValor: string): Double;
@@ -248,6 +335,9 @@ begin
       AdicionarLog('[RESP]', 'Quantidade de transações: ' + IntToStr(Length(Transacoes)));
       if Length(Transacoes) = 0 then
         AdicionarLog('[MSG]', 'Nenhuma transação retornada para o CIOT ' + CIOT + '.');
+      if Length(Transacoes) = 0 then
+        RegistrarTransacao(ANOTAC, CIOT, '', '', 0, 0, 0, 0, 0, 0, Date,
+          'SEM_PAGAMENTO', '', '');
       AuxQuery.Connection := FConexao;
       for I := 0 to High(Transacoes) do
       begin
@@ -257,6 +347,10 @@ begin
         AdicionarLog('[RESP]', 'TransacaoDoCIOT: ' + IntToStr(Transacoes[I].TransacaoDoCIOT));
         if Ord(Transacoes[I].Status) <> 0 then
         begin
+          RegistrarTransacao(ANOTAC, Transacoes[I].CIOT, Transacoes[I].Id,
+            Transacoes[I].DocumentoViagem, Transacoes[I].TransacaoDoCIOT,
+            Ord(Transacoes[I].TipoDeCobranca), Ord(Transacoes[I].Status), 0, 0,
+            0, 0, 'IGNORADA', '', 'Status da transacao nao ativo.');
           AdicionarLog('[MSG]', 'Transação ignorada por status não ativo.');
           Continue;
         end;
@@ -265,6 +359,10 @@ begin
         // devem gerar baixa neste serviço.
         if Ord(Transacoes[I].TipoDeCobranca) <> 1 then
         begin
+          RegistrarTransacao(ANOTAC, Transacoes[I].CIOT, Transacoes[I].Id,
+            Transacoes[I].DocumentoViagem, Transacoes[I].TransacaoDoCIOT,
+            Ord(Transacoes[I].TipoDeCobranca), Ord(Transacoes[I].Status), 0, 0,
+            0, 0, 'IGNORADA', '', 'Transacao nao e adiantamento.');
           AdicionarLog('[MSG]', 'Transação ignorada: não é adiantamento.');
           Continue;
         end;
@@ -273,10 +371,16 @@ begin
         else
           ValorPago := '0';
         ValorPagoFloat := ValorTextoParaFloat(ValorPago);
+
         if Assigned(Transacoes[I].DataDeOperacao) then
           DataPagamento := Transacoes[I].DataDeOperacao.AsDateTime
         else
+        begin
           DataPagamento := Date;
+          AdicionarLog('[AVISO]', 'Data de operacao nao informada pelo EFrete. ' +
+            'Utilizada a data atual (' + FormatDateTime('dd/mm/yyyy', DataPagamento) +
+            ') para o TAC ' + IntToStr(ANOTAC) + '.');
+        end;
 
         AuxQuery.Close;
         AuxQuery.SQL.Text :=
@@ -285,7 +389,7 @@ begin
           ' inner join tabcli_tac_pgto pgto on pgto.notac = tac.notac ' +
           ' left join tabtippgtomot tipo on tipo.notippgtomot = pgto.notippgtomot ' +
           ' where tac.ciot = :ciot and pgto.noparc = :noparc ' +
-          '   and tipo.adiant = ''T'' ' +
+          '   and (tipo.adiant = ''T'' or tipo.integral = ''T'') ' +
           ' order by pgto.item';
         AuxQuery.ParamByName('CIOT').AsString := Transacoes[I].CIOT;
         AuxQuery.ParamByName('NOPARC').AsInteger := Transacoes[I].TransacaoDoCIOT;
@@ -293,6 +397,10 @@ begin
         EncontrouParcela := not AuxQuery.IsEmpty;
         if not EncontrouParcela then
         begin
+          RegistrarTransacao(ANOTAC, Transacoes[I].CIOT, Transacoes[I].Id,
+            Transacoes[I].DocumentoViagem, Transacoes[I].TransacaoDoCIOT,
+            Ord(Transacoes[I].TipoDeCobranca), Ord(Transacoes[I].Status), 0, 0,
+            ValorPagoFloat, DataPagamento, 'SEM_PARCELA', '', '');
           AdicionarLog('[MSG]', 'Nenhuma parcela localizada para baixa EFrete. CIOT ' +
             Transacoes[I].CIOT + ', TransacaoDoCIOT ' +
             IntToStr(Transacoes[I].TransacaoDoCIOT));
@@ -312,6 +420,10 @@ begin
         AuxQuery.Open;
         if not AuxQuery.IsEmpty then
         begin
+          RegistrarTransacao(ANOTAC, Transacoes[I].CIOT, Transacoes[I].Id,
+            Transacoes[I].DocumentoViagem, Transacoes[I].TransacaoDoCIOT,
+            Ord(Transacoes[I].TipoDeCobranca), Ord(Transacoes[I].Status), NoPg,
+            NoParc, ValorPagoFloat, DataPagamento, 'JA_BAIXADO', '', '');
           ABaixaEncontrada := True;
           AdicionarLog('[MSG]', 'Baixa já existente para Título ' + IntToStr(NoPg) + '/' +
             IntToStr(NoParc) + ', CIOT ' + Transacoes[I].CIOT);
@@ -369,6 +481,10 @@ begin
             ', Item ' + IntToStr(ItemPgto) + ', Título ' + IntToStr(NoPg) + '/' +
             IntToStr(NoParc) + ', CIOT ' + Transacoes[I].CIOT +
             ', ValorPago ' + ValorPago);
+          RegistrarTransacao(ANOTAC, Transacoes[I].CIOT, Transacoes[I].Id,
+            Transacoes[I].DocumentoViagem, Transacoes[I].TransacaoDoCIOT,
+            Ord(Transacoes[I].TipoDeCobranca), Ord(Transacoes[I].Status), NoPg,
+            NoParc, ValorPagoFloat, DataPagamento, 'BAIXA_REALIZADA', '', '');
         except
           FConexao.RollbackRetaining;
           raise;
