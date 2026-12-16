@@ -354,16 +354,15 @@ begin
           AdicionarLog('[MSG]', 'Transação ignorada por status não ativo.');
           Continue;
         end;
-        // Apenas adiantamentos são baixados automaticamente. Os demais tipos
-        // de cobrança continuam disponíveis no retorno da EFrete, mas não
-        // devem gerar baixa neste serviço.
-        if Ord(Transacoes[I].TipoDeCobranca) <> 1 then
+        // Tipo 1 = adiantamento e tipo 2 = quitacao/pagamento integral.
+        // Outros tipos continuam fora da baixa automatica.
+        if not (Ord(Transacoes[I].TipoDeCobranca) in [1, 2]) then
         begin
           RegistrarTransacao(ANOTAC, Transacoes[I].CIOT, Transacoes[I].Id,
             Transacoes[I].DocumentoViagem, Transacoes[I].TransacaoDoCIOT,
             Ord(Transacoes[I].TipoDeCobranca), Ord(Transacoes[I].Status), 0, 0,
-            0, 0, 'IGNORADA', '', 'Transacao nao e adiantamento.');
-          AdicionarLog('[MSG]', 'Transação ignorada: não é adiantamento.');
+            0, 0, 'IGNORADA', '', 'Tipo de cobranca nao habilitado para baixa automatica.');
+          AdicionarLog('[MSG]', 'Transacao ignorada: tipo de cobranca nao habilitado.');
           Continue;
         end;
         if Assigned(Transacoes[I].ValorPago) then
@@ -389,10 +388,13 @@ begin
           ' inner join tabcli_tac_pgto pgto on pgto.notac = tac.notac ' +
           ' left join tabtippgtomot tipo on tipo.notippgtomot = pgto.notippgtomot ' +
           ' where tac.ciot = :ciot and pgto.noparc = :noparc ' +
-          '   and (tipo.adiant = ''T'' or tipo.integral = ''T'') ' +
+          '   and ((:tipo_cobranca = 1 and tipo.adiant = ''T'') ' +
+          '     or (:tipo_cobranca = 2 and tipo.integral = ''T'')) ' +
           ' order by pgto.item';
         AuxQuery.ParamByName('CIOT').AsString := Transacoes[I].CIOT;
         AuxQuery.ParamByName('NOPARC').AsInteger := Transacoes[I].TransacaoDoCIOT;
+        AuxQuery.ParamByName('TIPO_COBRANCA').AsInteger :=
+          Ord(Transacoes[I].TipoDeCobranca);
         AuxQuery.Open;
         EncontrouParcela := not AuxQuery.IsEmpty;
         if not EncontrouParcela then
